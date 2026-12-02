@@ -181,6 +181,94 @@ function check(name, cond, extra) {
   check('guest shots resolve: victim kicked, lone shooter takes all',
     res4.resolved === true && ev(`playerById(fullState, 'p1')`) === null && ev(`view.players.find(p=>p.id===myId).stack`) === 10000);
 
+  /* ---- scenario 5: showdown reveal pause + 20s auto-rematch ----
+     The winner pop-up must NOT appear at once: the revealed cards stay
+     on the table for 3s, then the pop-up appears with a live 20s
+     countdown. Closing it is local-only (🏆 Results reopens it) and
+     never cancels the host's auto-advance at handOverAt+23s. */
+  window.eval(`startLocalGame([{name:'Test',isBot:false},{name:'Bot',isBot:true}], 46, {ante:10})`);
+  [...window.document.querySelectorAll('#antePropose button')].find(b => b.textContent.trim() === '10 chips').click();
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`);
+  ev(`refreshView(); render();`);
+  check('scenario 5: hand starts', ev(`view.phase`) === 'draw');
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`); // bot draws
+  ev(`refreshView(); render();`);
+  $('btnStandPat').click();
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`); // bot bets / checks / folds
+  ev(`refreshView(); render();`);
+  if (ev(`view.phase`) === 'bet') $('btnCall').click(); // match the bet (or check) -> hand ends
+  if (ev(`view.phase`) === 'bet') $('btnFold').click(); // fallback: call rejected -> fold still ends it
+  ev(`refreshView(); render();`);
+  check('scenario 5: hand is over', ev(`view.phase`) === 'handOver', 'phase=' + ev(`view.phase`));
+  check('scenario 5: hand-end timestamp is stamped', typeof ev(`view.handOverAt`) === 'number' && ev(`view.handOverAt`) > 0);
+  check('scenario 5: no pop-up during the 3s reveal', $('overModal').classList.contains('hidden'));
+  check('scenario 5: Results button hidden during the reveal', $('btnResults').classList.contains('hidden'));
+  check('scenario 5: next-hand button shows for the host', !$('btnNextHand').classList.contains('hidden'));
+  // Skew guard: a host timestamp ahead of the local clock anchors on receipt.
+  ev(`fullState.handOverAt = Date.now() + 60000; refreshView(); render();`);
+  check('scenario 5: future host timestamp anchors on local receipt time',
+    ev(`overAnchor`) <= Date.now() && ev(`overAnchor`) > Date.now() - 3000 && ev(`overAnchor`) < ev(`view.handOverAt`));
+  // Restore a past stamp so the reveal has already elapsed.
+  ev(`fullState.handOverAt = Date.now() - 4000; refreshView(); render();`);
+  check('scenario 5: pop-up appears once the 3s reveal has elapsed', !$('overModal').classList.contains('hidden'));
+  check('scenario 5: pop-up names a winner', /takes the pot|Shared pot/.test($('overTitle').textContent), $('overTitle').textContent);
+  check('scenario 5: pop-up crowns at least one winner', window.document.querySelectorAll('#overBody .end-card.winner').length >= 1);
+  check('scenario 5: countdown shows ~20s', /Next hand in (19|20)s/.test($('overCountdown').textContent), $('overCountdown').textContent);
+  check('scenario 5: countdown tick runs', ev(`overTickTimer`) !== null);
+  // Countdown math: force the anchor 10s back, the label must drop to 13s.
+  ev(`overAnchor = Date.now() - 10000; tickOverCountdown();`);
+  check('scenario 5: countdown ticks down with the anchor', $('overCountdown').textContent === 'Next hand in 13s', $('overCountdown').textContent);
+  // Modal rebuy: a broke viewer gets a Rebuy button inside the pop-up.
+  ev(`fullState.players.find(p=>p.id===myId).stack=0; refreshView(); render();`);
+  check('scenario 5: broke player gets Rebuy inside the pop-up', !$('btnOverRebuy').classList.contains('hidden'));
+  $('btnOverRebuy').click();
+  check('scenario 5: modal Rebuy restores 5000 chips', ev(`view.players.find(p=>p.id===myId).stack`) === 5000);
+  check('scenario 5: Rebuy button hides once solvent', $('btnOverRebuy').classList.contains('hidden'));
+  // Close is local-only: modal hides, Results appears, timers keep running.
+  $('overCloseX').click();
+  check('scenario 5: close hides the pop-up', $('overModal').classList.contains('hidden'));
+  check('scenario 5: Results button appears after close', !$('btnResults').classList.contains('hidden'));
+  check('scenario 5: close does not stop the countdown', ev(`overTickTimer`) !== null);
+  $('btnResults').click();
+  check('scenario 5: Results reopens the pop-up with the live countdown', !$('overModal').classList.contains('hidden') && /Next hand in \d+s/.test($('overCountdown').textContent));
+  // Manual Next Hand still works early.
+  $('btnOverNextHand').click();
+  check('scenario 5: manual Next Hand advances early', ev(`view.phase`) === 'ante');
+  check('scenario 5: pop-up closes when the next hand starts', $('overModal').classList.contains('hidden'));
+  check('scenario 5: countdown timers are cleared on advance', ev(`overTickTimer`) === null && ev(`overRevealTimer`) === null);
+  // Game over keeps the immediate pop-up with no countdown.
+  ev(`fullState.phase='over'; fullState.overReason='Only one player has chips left.'; refreshView(); render();`);
+  check('scenario 5: game-over pop-up shows immediately (no reveal pause)', !$('overModal').classList.contains('hidden'));
+  check('scenario 5: game-over pop-up has no countdown', $('overCountdown').classList.contains('hidden'));
+  check('scenario 5: game-over pop-up has no close X', $('overCloseX').classList.contains('hidden'));
+  check('scenario 5: game-over pop-up has no Rebuy', $('btnOverRebuy').classList.contains('hidden'));
+
+  /* ---- scenario 5b: auto-rematch still fires with the pop-up closed ----
+     Same flow to handOver, wait out the reveal, close the pop-up, then
+     compress the host timeline so the 23s deadline is ~100ms away. */
+  window.eval(`startLocalGame([{name:'Test',isBot:false},{name:'Bot',isBot:true}], 47, {ante:10})`);
+  [...window.document.querySelectorAll('#antePropose button')].find(b => b.textContent.trim() === '10 chips').click();
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`);
+  ev(`refreshView(); render();`);
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`);
+  ev(`refreshView(); render();`);
+  $('btnStandPat').click();
+  ev(`applyAction(fullState, 'p1', botChooseAction(fullState, 'p1'))`);
+  ev(`refreshView(); render();`);
+  if (ev(`view.phase`) === 'bet') $('btnCall').click();
+  if (ev(`view.phase`) === 'bet') $('btnFold').click();
+  ev(`refreshView(); render();`);
+  check('scenario 5b: hand is over', ev(`view.phase`) === 'handOver', 'phase=' + ev(`view.phase`));
+  await new Promise(r => setTimeout(r, 3200));
+  check('scenario 5b: pop-up shows after the reveal', !$('overModal').classList.contains('hidden'));
+  $('overCloseX').click();
+  check('scenario 5b: close hides the pop-up', $('overModal').classList.contains('hidden'));
+  ev(`fullState.handOverAt = Date.now() - 22900; scheduleBots();`);
+  await new Promise(r => setTimeout(r, 400));
+  check('scenario 5b: host auto-advances even with the pop-up closed', ev(`view.phase`) === 'ante', 'phase=' + ev(`view.phase`));
+  check('scenario 5b: pop-up stays closed after auto-advance', $('overModal').classList.contains('hidden'));
+  check('scenario 5b: countdown timers cleared after auto-advance', ev(`overTickTimer`) === null && ev(`overRevealTimer`) === null);
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('UI TEST CRASHED:', e); process.exit(1); });

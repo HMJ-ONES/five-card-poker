@@ -185,10 +185,13 @@ function ready(dom) {
     $('rulesBody').textContent.slice(0, 80));
   check('rules title in Spanish', window.document.querySelector('#rulesModal h2').textContent.indexOf('reglas y manos') >= 0);
   ev("show('rulesModal',false)");
-  // Fold to end the hand: the over modal must be translated too.
+  // Fold to end the hand: the winner pop-up waits out the 3s reveal first.
   $('btnFold').click();
+  check('over modal stays hidden during the 3s reveal', $('overModal').classList.contains('hidden'));
+  await new Promise(r => setTimeout(r, 3200));
   check('over modal title in Spanish', $('overTitle').textContent === '🏆 ¡Bot se lleva el bote!', $('overTitle').textContent);
   check('over modal is visible', !$('overModal').classList.contains('hidden'));
+  check('over modal countdown in Spanish', /Próxima mano en \d+ ?s/.test($('overCountdown').textContent), $('overCountdown').textContent);
   check('over modal body has no English hand names',
     !/Royal Flush|Straight Flush|Four of a Kind|Full House|Flush|Straight|Three of a Kind|Two Pair|One Pair|High Card/.test($('overBody').textContent),
     $('overBody').textContent.slice(0, 120));

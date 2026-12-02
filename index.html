@@ -367,6 +367,7 @@ body.round-table #chipRack{position:absolute;left:50%;top:68%;transform:translat
   <p id="effectPrompt" style="margin-top:10px;font-weight:700;min-height:20px"></p>
   <div class="row">
     <button id="btnNextHand" type="button" class="hidden" data-i18n="btn_next_hand">▶ Next hand</button>
+    <button id="btnResults" type="button" class="ghost small hidden" data-i18n="btn_results">🏆 Results</button>
     <button id="btnRebuy" type="button" class="ghost small hidden" data-i18n="btn_rebuy">💰 Rebuy 5000 chips</button>
     <button id="btnLeaveMatch" type="button" class="danger small" data-i18n="btn_leave_match">🚪 Leave match</button>
     <button id="btnMenu2" type="button" class="ghost small" data-i18n="btn_menu">← Menu</button>
@@ -425,9 +426,12 @@ body.round-table #chipRack{position:absolute;left:50%;top:68%;transform:translat
 </div></div>
 
 <div id="overModal" class="modal hidden"><div class="box">
+  <button id="overCloseX" type="button" class="modal-x hidden" data-i18n-title="over_close" aria-label="Close results">✕</button>
   <h2 id="overTitle">🏆 Winner</h2>
   <div id="overBody"></div>
+  <div id="overCountdown" class="hidden" style="margin-top:10px;font-weight:800;color:var(--gold);font-size:15px"></div>
   <div class="row" style="justify-content:center;margin-top:16px">
+    <button id="btnOverRebuy" type="button" class="ghost small hidden" data-i18n="btn_rebuy">💰 Rebuy 5000 chips</button>
     <button id="btnOverNextHand" type="button" data-i18n="btn_next_hand">▶ Next hand</button>
     <button id="btnOverMenu" type="button" class="ghost" data-i18n="btn_menu">Menu</button>
   </div>
@@ -521,6 +525,7 @@ function newGame(playerNames, seed, opts){
     phase:'lobby', turnIdx:0, drawTurnIdx:0, currentBet:0, minRaise:10,
     lastRaiseSize:0, lastRaiserId:null, pending:[], lastAggressorId:null,
     winners:null, payouts:null, showdownOrder:null, handNames:null, overReason:'',
+    handOverAt:null,
     log:['Game created — ante is '+ante+' chips. First hand deals when the game starts.'],
     shootout:{armed:false, victimId:null, shots:{}, windowEndsAt:null, deadStreak:0, deadSetterId:null},
     anteSetterId:null, anteLocked:false, entered:{}, anteEligible:[],
@@ -600,6 +605,7 @@ function beginAnteRound(st){
   }
   st.ante=DEFAULT_ANTE; st.anteSetterId=null; st.anteLocked=false;
   st.entered={}; st.anteEligible=[];
+  st.handOverAt=null; // a new hand's ante round clears the last hand-end stamp
   st.phase='ante';
   st.log.push('Ante round — first player to propose sets the entry ante (10 / 100 / 500 / 1000). Top up to enter, or sit this hand out.');
   return {ok:true, phase:'ante'};
@@ -701,6 +707,9 @@ function computePayouts(st){
 }
 function endHand(st, reason, showdown){
   st.phase='handOver';
+  // Hand-end timestamp: every client counts the 3s reveal + 20s
+  // auto-rematch from this one instant (host time — see showOver).
+  st.handOverAt=Date.now();
   st.overReason=reason||'';
   if(showdown){
     st.payouts=computePayouts(st);
@@ -1239,7 +1248,7 @@ function filteredView(st, viewerId){
     waitingSpectators:(st.waitingSpectators||[]).map(w=>w.name),
     pending:st.pending.slice(),
     winners:st.winners, payouts:st.payouts, showdownOrder:st.showdownOrder,
-    handNames:st.handNames, overReason:st.overReason,
+    handNames:st.handNames, overReason:st.overReason, handOverAt:st.handOverAt||null,
     shootout:{ armed:!!so.armed, victimId:so.victimId||null,
       victimName: so.victimId? (playerById(st,so.victimId)||{}).name||null : null,
       canShoot, shotsFired: viewer? (so.shots[viewer.id]||0) : 0,
@@ -1475,6 +1484,7 @@ raise_to_pre: "Raise to ",
 btn_cancel: "Cancel",
 btn_next_hand: "▶ Next hand",
 btn_rebuy: "💰 Rebuy 5000 chips",
+btn_results: "🏆 Results",
 btn_menu: "← Menu",
 btn_rules_short: "📖 Rules",
 room_title: "Room",
@@ -1558,6 +1568,9 @@ over_winner_1: "🏆 {name} takes the pot!",
 over_shared_pot: "🏆 Shared pot!",
 over_won: " — won {n} chips",
 over_stack: " • stack {n}",
+over_next_in: "Next hand in {n}s",
+over_starting: "Starting next hand…",
+over_close: "Close results",
 lobby_msg_public: "🌍 Public room — listed in Browse public rooms while it waits for players. Max {max} players (bots included). Ante is set fresh each hand — fastest click wins. Share the code with your friends.",
 lobby_msg_private: "🔒 Private room — code-only. Max {max} players (bots included). Ante is set fresh each hand — fastest click wins. Share the code with your friends.",
 lobby_count: "{n} / {max} players — need at least 2 to start.",
@@ -1803,6 +1816,7 @@ raise_to_pre: "Aumentar para ",
 btn_cancel: "Cancelar",
 btn_next_hand: "▶ Próxima mão",
 btn_rebuy: "💰 Recomprar 5000 fichas",
+btn_results: "🏆 Resultados",
 btn_menu: "← Menu",
 btn_rules_short: "📖 Regras",
 room_title: "Sala",
@@ -1886,6 +1900,9 @@ over_winner_1: "🏆 {name} leva o pote!",
 over_shared_pot: "🏆 Pote dividido!",
 over_won: " — ganhou {n} fichas",
 over_stack: " • fichas: {n}",
+over_next_in: "Próxima mão em {n}s",
+over_starting: "Começando a próxima mão…",
+over_close: "Fechar resultados",
 lobby_msg_public: "🌍 Sala pública — aparece em Ver salas públicas enquanto espera jogadores. Máx. {max} jogadores (incluindo bots). O ante é definido a cada mão — o clique mais rápido vence. Compartilhe o código com seus amigos.",
 lobby_msg_private: "🔒 Sala privada — só com o código. Máx. {max} jogadores (incluindo bots). O ante é definido a cada mão — o clique mais rápido vence. Compartilhe o código com seus amigos.",
 lobby_count: "{n} / {max} jogadores — são necessários pelo menos 2 para começar.",
@@ -2131,6 +2148,7 @@ raise_to_pre: "Subir a ",
 btn_cancel: "Cancelar",
 btn_next_hand: "▶ Próxima mano",
 btn_rebuy: "💰 Recomprar 5000 fichas",
+btn_results: "🏆 Resultados",
 btn_menu: "← Menú",
 btn_rules_short: "📖 Reglas",
 room_title: "Sala",
@@ -2214,6 +2232,9 @@ over_winner_1: "🏆 ¡{name} se lleva el bote!",
 over_shared_pot: "🏆 ¡Bote compartido!",
 over_won: " — ganó {n} fichas",
 over_stack: " • fichas: {n}",
+over_next_in: "Próxima mano en {n}s",
+over_starting: "Empezando la próxima mano…",
+over_close: "Cerrar resultados",
 lobby_msg_public: "🌍 Sala pública — aparece en Ver salas públicas mientras espera jugadores. Máx. {max} jugadores (bots incluidos). El ante se fija en cada mano — el clic más rápido gana. Comparte el código con tus amigos.",
 lobby_msg_private: "🔒 Sala privada — solo con el código. Máx. {max} jugadores (bots incluidos). El ante se fija en cada mano — el clic más rápido gana. Comparte el código con tus amigos.",
 lobby_count: "{n} / {max} jugadores — se necesitan al menos 2 para empezar.",
@@ -2459,6 +2480,7 @@ raise_to_pre: "加注到 ",
 btn_cancel: "取消",
 btn_next_hand: "▶ 下一手",
 btn_rebuy: "💰 重新买入 5000 筹码",
+btn_results: "🏆 结果",
 btn_menu: "← 菜单",
 btn_rules_short: "📖 规则",
 room_title: "房间",
@@ -2542,6 +2564,9 @@ over_winner_1: "🏆 {name} 赢得底池！",
 over_shared_pot: "🏆 平分底池！",
 over_won: " ——赢了 {n} 筹码",
 over_stack: " • 筹码：{n}",
+over_next_in: "下一手牌 {n} 秒后开始",
+over_starting: "正在开始下一手牌…",
+over_close: "关闭结果",
 lobby_msg_public: "🌍 公开房间——等待玩家时会列在“浏览公开房间”里。最多 {max} 名玩家（包括机器人）。每手重新决定底注——点击最快的人获胜。把代码分享给朋友吧。",
 lobby_msg_private: "🔒 私人房间——只能用代码加入。最多 {max} 名玩家（包括机器人）。每手重新决定底注——点击最快的人获胜。把代码分享给朋友吧。",
 lobby_count: "{n} / {max} 名玩家——至少需要 2 人才能开始。",
@@ -2787,6 +2812,7 @@ raise_to_pre: "レイズで ",
 btn_cancel: "キャンセル",
 btn_next_hand: "▶ 次のハンド",
 btn_rebuy: "💰 5000チップをリバイ",
+btn_results: "🏆 結果",
 btn_menu: "← メニュー",
 btn_rules_short: "📖 ルール",
 room_title: "ルーム",
@@ -2870,6 +2896,9 @@ over_winner_1: "🏆 {name}がポットを取る！",
 over_shared_pot: "🏆 ポットを分け合った！",
 over_won: " — {n}チップ獲得",
 over_stack: " • 持ちチップ {n}",
+over_next_in: "次のハンドまで {n} 秒",
+over_starting: "次のハンドを開始中…",
+over_close: "結果を閉じる",
 lobby_msg_public: "🌍 公開ルーム — プレイヤー待ちの間「公開ルームを見る」に表示されます。最大 {max}人（ボット含む）。アンティは毎ハンド新しく決まります——一番早いクリックが勝ち。コードを友達に共有してください。",
 lobby_msg_private: "🔒 プライベートルーム — コードのみ。最大 {max}人（ボット含む）。アンティは毎ハンド新しく決まります——一番早いクリックが勝ち。コードを友達に共有してください。",
 lobby_count: "{n} / {max}人 — 開始には最低2人が必要です。",
@@ -3115,6 +3144,7 @@ raise_to_pre: "Relancer à ",
 btn_cancel: "Annuler",
 btn_next_hand: "▶ Main suivante",
 btn_rebuy: "💰 Recharger 5000 jetons",
+btn_results: "🏆 Résultats",
 btn_menu: "← Menu",
 btn_rules_short: "📖 Règles",
 room_title: "Salon",
@@ -3198,6 +3228,9 @@ over_winner_1: "🏆 {name} remporte le pot !",
 over_shared_pot: "🏆 Pot partagé !",
 over_won: " — a gagné {n} jetons",
 over_stack: " • jetons : {n}",
+over_next_in: "Prochaine main dans {n} s",
+over_starting: "Début de la prochaine main…",
+over_close: "Fermer les résultats",
 lobby_msg_public: "🌍 Salon public — listé dans Parcourir les salons publics tant qu'il attend des joueurs. Max {max} joueurs (bots inclus). L'ante est fixé à chaque main — le clic le plus rapide gagne. Partagez le code avec vos amis.",
 lobby_msg_private: "🔒 Salon privé — code uniquement. Max {max} joueurs (bots inclus). L'ante est fixé à chaque main — le clic le plus rapide gagne. Partagez le code avec vos amis.",
 lobby_count: "{n} / {max} joueurs — il en faut au moins 2 pour commencer.",
@@ -3443,6 +3476,7 @@ raise_to_pre: "레이즈해서 ",
 btn_cancel: "취소",
 btn_next_hand: "▶ 다음 핸드",
 btn_rebuy: "💰 칩 5000개 리바이",
+btn_results: "🏆 결과",
 btn_menu: "← 메뉴",
 btn_rules_short: "📖 규칙",
 room_title: "방",
@@ -3526,6 +3560,9 @@ over_winner_1: "🏆 {name}님이 팟을 가져갑니다!",
 over_shared_pot: "🏆 팟을 나눠 가졌습니다!",
 over_won: " — {n}칩 획득",
 over_stack: " • 칩: {n}",
+over_next_in: "다음 핸드까지 {n}초",
+over_starting: "다음 핸드 시작 중…",
+over_close: "결과 닫기",
 lobby_msg_public: "🌍 공개 방 — 플레이어를 기다리는 동안 공개 방 둘러보기에 표시됩니다. 최대 {max}명(봇 포함). 앤티는 매 핸드 새로 정합니다—가장 빨리 클릭한 사람이 이깁니다. 코드를 친구들과 공유하세요.",
 lobby_msg_private: "🔒 비공개 방 — 코드로만 입장. 최대 {max}명(봇 포함). 앤티는 매 핸드 새로 정합니다—가장 빨리 클릭한 사람이 이깁니다. 코드를 친구들과 공유하세요.",
 lobby_count: "{n} / {max}명 — 시작하려면 최소 2명이 필요합니다.",
@@ -4291,6 +4328,7 @@ function render(){
   // next hand / rebuy
   const handOver=view.phase==='handOver';
   show('btnNextHand', handOver&&(playMode==='local'||isHost));
+  show('btnResults', handOver&&overDismissed);
   show('btnRebuy', handOver&&me&&me.stack===0&&!isSpec);
   // shoot button (secret rule): only for other human players, when armed.
   // The button's children are STATIC (built once in the markup) and are
@@ -4318,8 +4356,10 @@ function render(){
   }
   animateDrawsFromLog();
   positionRoundSeats();
-  if(view.phase==='handOver') showOver();
-  if(view.phase==='over') showOver();
+  // Unconditional: showOver's guard is what clears the reveal/countdown
+  // timers and hides the pop-up when the phase leaves handOver — it must
+  // run on the advance render too, not only while the hand is over.
+  showOver();
 }
 function updateRaiseLabel(){
   if(!view) return;
@@ -4487,15 +4527,76 @@ function animateDrawsFromLog(){
   }
   seenLogCount=view.log.length;
 }
+/* ---------- showdown reveal + auto-rematch ----------
+   At showdown the revealed cards stay on the table for REVEAL_MS
+   before the winner pop-up appears; the pop-up then counts down
+   REMATCH_MS to an automatic next hand. Every client anchors on the
+   host's hand-end timestamp (view.handOverAt): pop-up at
+   handOverAt+3s, auto-next at handOverAt+23s. Skew guard: a host
+   timestamp ahead of this client's clock is treated as "just now"
+   (anchor = local receipt time) — a guest's countdown can end early,
+   never later than the host's auto-advance. Closing the pop-up is
+   local-only: it hides it on this screen, never touches the timers,
+   and a 🏆 Results button reopens it. The host (local or online)
+   drives the auto-advance in scheduleBots. */
+const REVEAL_MS=3000, REMATCH_MS=20000;
+let overAnchor=null, overHandKey=null, overDismissed=false;
+let overRevealTimer=null, overTickTimer=null;
+function clearOverTimers(){
+  if(overRevealTimer){ clearTimeout(overRevealTimer); overRevealTimer=null; }
+  if(overTickTimer){ clearInterval(overTickTimer); overTickTimer=null; }
+  overAnchor=null; overHandKey=null;
+}
+function overRemainingSec(){
+  if(!overAnchor) return REMATCH_MS/1000;
+  return Math.max(0, Math.ceil((overAnchor+REVEAL_MS+REMATCH_MS-Date.now())/1000));
+}
+function tickOverCountdown(){
+  const el=$('overCountdown'); if(!el) return;
+  const s=overRemainingSec();
+  el.textContent = s>0 ? t('over_next_in',{n:s}) : t('over_starting');
+}
 function showOver(){
-  if(!view||(view.phase!=='handOver'&&view.phase!=='over')) return;
+  if(!view||(view.phase!=='handOver'&&view.phase!=='over')){
+    // Phase moved on (or no view): drop the reveal/countdown state.
+    // If we were showing a handOver pop-up, hide it too — but never a
+    // shot-off pop-up (that flow shows it while the phase is still ante).
+    const wasHandOver = overHandKey!==null;
+    clearOverTimers(); overDismissed=false;
+    if(wasHandOver) show('overModal',false);
+    return;
+  }
   if(view.phase==='over'){
+    // Game over: immediate pop-up as before — no reveal pause, no
+    // countdown, no auto-rematch.
+    clearOverTimers(); overDismissed=false;
     $('overTitle').textContent=t('over_gameover');
     $('overBody').innerHTML='<p style="color:var(--mut)">'+esc(translateEngineText(view.overReason||''))+'</p>';
     show('btnOverNextHand',false);
+    show('btnOverRebuy',false);
+    show('overCloseX',false);
+    show('overCountdown',false);
     show('overModal',true);
     return;
   }
+  // handOver: anchor on this hand's hand-end stamp (new hand = new key).
+  const key=view.handNumber+':'+(view.handOverAt||'');
+  if(key!==overHandKey){
+    clearOverTimers();
+    overHandKey=key; overDismissed=false;
+    const now=Date.now();
+    overAnchor=(view.handOverAt&&view.handOverAt<=now)?view.handOverAt:now;
+    overTickTimer=setInterval(tickOverCountdown, 250);
+  }
+  if(overDismissed) return; // closed locally — Results button reopens it
+  if(Date.now()<overAnchor+REVEAL_MS){
+    // Still in the 3s look-at-the-cards window: no pop-up yet.
+    if(!overRevealTimer){
+      overRevealTimer=setTimeout(()=>{ overRevealTimer=null; showOver(); }, (overAnchor+REVEAL_MS)-Date.now());
+    }
+    return;
+  }
+  const me=view.players.find(p=>p.id===myId);
   const winNames=(view.winners||[]).map(id=>{ const p=view.players.find(x=>x.id===id); return p?p.name:id; });
   $('overTitle').textContent=winNames.length>1?t('over_shared_pot'):t('over_winner_1',{name:winNames.join(' & ')});
   $('overBody').innerHTML=(view.players||[]).map(p=>{
@@ -4504,6 +4605,10 @@ function showOver(){
     return '<div class="end-card'+(isW?' winner':'')+'"><b>'+esc(p.name)+'</b>'+(isW?' 👑':'')+(p.handName?' — <b>'+esc(handNameT(p.handName))+'</b>':'')+(amt>0?t('over_won',{n:amt}):'')+t('over_stack',{n:p.stack})+'</div>';
   }).join('')+'<p style="color:var(--mut);font-size:13px">'+esc(translateEngineText(view.overReason||''))+'</p>';
   show('btnOverNextHand', playMode==='local'||isHost);
+  show('btnOverRebuy', !!(me&&me.stack===0&&!amSpectator()));
+  show('overCloseX',true);
+  show('overCountdown',true);
+  tickOverCountdown();
   show('overModal',true);
 }
 function hideOver(){ show('overModal',false); }
@@ -4594,6 +4699,19 @@ $('btnOverNextHand').addEventListener('click',()=>{
   if(r&&r.ok){ promoteWaitingSpectators(); broadcastOrRefresh(); }
 });
 $('btnRebuy').addEventListener('click',()=>submitAction({type:'rebuy'}));
+$('btnOverRebuy').addEventListener('click',()=>submitAction({type:'rebuy'}));
+// Per-person close: hides the results pop-up ONLY on this screen —
+// nothing is sent to the host, the countdown and auto-advance keep
+// running, and the 🏆 Results button on the table reopens it.
+$('overCloseX').addEventListener('click',()=>{
+  if(view&&view.phase==='handOver') overDismissed=true;
+  hideOver();
+  render(); // refresh the Results button (it shows once the pop-up is closed)
+});
+$('btnResults').addEventListener('click',()=>{
+  overDismissed=false;
+  render(); // render() re-runs showOver, which re-shows the pop-up
+});
 $('btnMenu2').onclick=leaveMatch;
 $('btnOverMenu').onclick=()=>{ hideOver(); leaveMatch(); };
 $('btnBannedMenu').onclick=()=>{ show('bannedModal',false); backToMenu(); };
@@ -4617,6 +4735,7 @@ function backToMenu(){
   for(const k of Object.keys(disconnectedByClient)){ clearTimeout(disconnectedByClient[k].timer); delete disconnectedByClient[k]; }
   spectators={};
   roomCode=null; isSpectator=false;
+  clearOverTimers(); overDismissed=false;
   unregisterPublicRoom();
   try{ if(conn) conn.close(); }catch(e){}
   try{ if(peer) peer.destroy(); }catch(e){}
@@ -4689,10 +4808,19 @@ function scheduleBots(delay){
   clearTimeout(botTimer);
   if(!fullState) return;
   if(fullState.phase==='handOver'){
-    // Bot games auto-advance; online games wait for the host's Next Hand.
-    if(playMode==='local'){
+    // Auto-rematch: the host advances the hand 20s after the winner
+    // pop-up appears (3s reveal + 20s countdown), anchored on the
+    // hand-end timestamp so every client counts to the same instant.
+    // Guests never run this — they only display the countdown.
+    if(playMode==='local'||isHost){
       const gid=gameId;
-      botTimer=setTimeout(()=>{ if(gid===gameId&&fullState&&fullState.phase==='handOver') doLocalAction({type:'nextHand'}); }, 2500);
+      const at=(fullState.handOverAt||Date.now())+REVEAL_MS+REMATCH_MS;
+      botTimer=setTimeout(()=>{
+        if(gid===gameId&&fullState&&fullState.phase==='handOver'){
+          const r=doLocalAction({type:'nextHand'});
+          if(r&&r.ok){ promoteWaitingSpectators(); broadcastOrRefresh(); }
+        }
+      }, Math.max(0, at-Date.now()));
     }
     return;
   }
@@ -4738,7 +4866,7 @@ function scheduleBots(delay){
 function broadcastOrRefresh(){
   if(playMode==='online'&&isHost) broadcastViews();
   else { refreshView(); render(); }
-  if(fullState&&(fullState.phase==='handOver'||fullState.phase==='over')) showOver();
+  showOver(); // unconditional — see render(): the guard cleans up on advance
 }
 
 /* ---------- multiplayer (PeerJS, host-authoritative, filtered views) ---------- */
